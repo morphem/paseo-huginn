@@ -93,6 +93,11 @@ const variants = {
       fallbackRelativePath: "./.secrets/GoogleService-Info.debug.plist",
     }),
   },
+  // Fork (paseo-huginn): installs next to the store app. No Firebase files.
+  huginn: {
+    name: "Paseo Huginn",
+    packageId: "eu.blinkneuron.paseohuginn",
+  },
 };
 
 const variant = variants[appVariant] ?? variants.production;
