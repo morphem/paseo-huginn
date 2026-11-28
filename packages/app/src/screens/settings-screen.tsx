@@ -48,6 +48,7 @@ import { OpenLocationSection } from "@/screens/settings/open-location/open-locat
 import { TerminalSection } from "@/screens/settings/terminal/terminal-section";
 import { ChatSection } from "@/screens/settings/chat/chat-section";
 import { SidebarNavSection } from "@/screens/settings/sidebar/sidebar-nav-section";
+import { HuginnSettingsSection } from "@/huginn/settings-section";
 import { SendingSection } from "@/screens/settings/general/sending-section";
 import {
   useAppSettings,
@@ -1534,6 +1535,7 @@ export default function SettingsScreen({ view }: SettingsScreenProps) {
           return (
             <>
               <SendingSection />
+              <HuginnSettingsSection />
               <ChatSection />
               {isDesktopApp ? <OpenLocationSection /> : null}
               {isWeb ? <EditorSection /> : null}
