@@ -7,6 +7,8 @@ import { useTranslation } from "react-i18next";
 import { VolumeMeter } from "./volume-meter";
 import { FOOTER_HEIGHT } from "@/constants/layout";
 import type { DictationStatus } from "@/hooks/use-dictation";
+import { DictationTranscriptPanel } from "@/huginn/transcript-panel";
+import type { DictationTranscript } from "@/huginn/transcript";
 
 interface DictationControlsProps {
   volume: number;
@@ -152,7 +154,11 @@ export function DictationOverlay({
   onAcceptAndSend,
   onRetry,
   onDiscard,
-}: Omit<DictationControlsProps, "onStart" | "disabled" | "transcript"> & { errorText?: string }) {
+  liveTranscript,
+}: Omit<DictationControlsProps, "onStart" | "disabled" | "transcript"> & {
+  errorText?: string;
+  liveTranscript?: DictationTranscript | null;
+}) {
   const { theme } = useUnistyles();
   const { t } = useTranslation();
   const isFailed = status === "failed";
@@ -191,6 +197,7 @@ export function DictationOverlay({
 
   return (
     <View style={containerStyle}>
+      {liveTranscript ? <DictationTranscriptPanel transcript={liveTranscript} /> : null}
       <Pressable
         onPress={handleCancel}
         disabled={actionsDisabled && !isFailed}
