@@ -81,16 +81,17 @@ live text without code. The daemon does have a streaming seam (`StreamingTranscr
 `speech/speech-provider.ts:34-50`) and the `openai` npm package, so a future upstream provider is
 possible, but no open upstream issue or PR asks for one (search 2026-11-28).
 
-| | (a) OpenAI Realtime, transcription | (b) Deepgram live `/v1/listen` | (c) others |
-|---|---|---|---|
-| Audio | base64 in JSON `input_audio_buffer.append`, pcm16 24 kHz | binary frames, `encoding=linear16&sample_rate=16000` | Google/AWS: gRPC or signed event streams |
-| Live preview | `...transcription.delta` is **append-only**; no way to revise a preview | interim `Results` (`is_final:false`) **replace** the previous interim | similar to (b) |
-| Huginn final replaces phrases | `completed` per item can replace the deltas of that item | `is_final:true` closes the segment, the client drops its interim | — |
-| Stop | `input_audio_buffer.commit` | `Finalize`, then `CloseStream` | — |
-| Auth | `Authorization: Bearer` | `Authorization: Token` (Bearer for temporary tokens); subprotocol `token,<key>` for browsers | heavy (IAM) |
-| Clients | `openai` SDKs, vLLM / speaches emulate it | Deepgram SDKs; Pipecat, LiveKit, Vapi plugins | — |
+|                               | (a) OpenAI Realtime, transcription                                      | (b) Deepgram live `/v1/listen`                                                               | (c) others                               |
+| ----------------------------- | ----------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| Audio                         | base64 in JSON `input_audio_buffer.append`, pcm16 24 kHz                | binary frames, `encoding=linear16&sample_rate=16000`                                         | Google/AWS: gRPC or signed event streams |
+| Live preview                  | `...transcription.delta` is **append-only**; no way to revise a preview | interim `Results` (`is_final:false`) **replace** the previous interim                        | similar to (b)                           |
+| Huginn final replaces phrases | `completed` per item can replace the deltas of that item                | `is_final:true` closes the segment, the client drops its interim                             | —                                        |
+| Stop                          | `input_audio_buffer.commit`                                             | `Finalize`, then `CloseStream`                                                               | —                                        |
+| Auth                          | `Authorization: Bearer`                                                 | `Authorization: Token` (Bearer for temporary tokens); subprotocol `token,<key>` for browsers | heavy (IAM)                              |
+| Clients                       | `openai` SDKs, vLLM / speaches emulate it                               | Deepgram SDKs; Pipecat, LiveKit, Vapi plugins                                                | —                                        |
 
 **Pick (b), the Deepgram live protocol.** Reasons:
+
 1. Huginn's three channels map 1:1: partial and phrase → interim `Results`; chunk final → final
    `Results`. With (a), the revisable partial has no place; live text would wait for each phrase end
    (300 ms pause + decode), and that loses the "while he speaks" effect.
@@ -116,17 +117,17 @@ string (logs). Bad or missing key → close 4401 before any audio is read. CPU �
 
 Message mapping (one `ListenSession` wraps one `dictate.Dictation`):
 
-| Huginn internal | Sent to the client |
-|---|---|
-| `partial` | `Results {is_final:false, speech_final:false, start, duration, channel.alternatives[0].transcript = open-chunk phrases + partial}` |
-| `phrase` | same interim `Results`, text without the partial |
-| `final` | `Results {is_final:true, speech_final:true, start=chunk start s, duration=audio_s, transcript}` |
-| finals after `Finalize` | same, plus `from_finalize:true` |
-| `error` (session limit) | finalize, `Metadata`, close 1000 reason `session limit` |
-| exception | `Error {description}`, close 1011 |
-| client `KeepAlive` | nothing (Huginn has no idle timeout) |
-| client `Finalize` | `Dictation.finalize()`; the stream stays open |
-| client `CloseStream` | finalize if needed → rewrite (below) → `Metadata {request_id, duration, channels:1}` → close 1000 |
+| Huginn internal         | Sent to the client                                                                                                                 |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `partial`               | `Results {is_final:false, speech_final:false, start, duration, channel.alternatives[0].transcript = open-chunk phrases + partial}` |
+| `phrase`                | same interim `Results`, text without the partial                                                                                   |
+| `final`                 | `Results {is_final:true, speech_final:true, start=chunk start s, duration=audio_s, transcript}`                                    |
+| finals after `Finalize` | same, plus `from_finalize:true`                                                                                                    |
+| `error` (session limit) | finalize, `Metadata`, close 1000 reason `session limit`                                                                            |
+| exception               | `Error {description}`, close 1011                                                                                                  |
+| client `KeepAlive`      | nothing (Huginn has no idle timeout)                                                                                               |
+| client `Finalize`       | `Dictation.finalize()`; the stream stays open                                                                                      |
+| client `CloseStream`    | finalize if needed → rewrite (below) → `Metadata {request_id, duration, channels:1}` → close 1000                                  |
 
 Register rewrite (Huginn extension; a standard client ignores unknown types): on `CloseStream` with
 `model` other than `pl`, run `translate.rewrite(all final text, register)` inside
@@ -137,6 +138,7 @@ Register rewrite (Huginn extension; a standard client ignores unknown types): on
 `/api/rewrite` does. The raw finals were already sent, so a client always has the Polish.
 
 New and changed Huginn files:
+
 - `huginn/listen.py` (new): query/auth parsing, `ListenSession` (event mapping, chunk offsets,
   rewrite at close). Pure, no FastAPI imports, so it is unit-testable.
 - `huginn/app.py`: `@app.websocket("/v1/listen")`, ~50 lines, next to `dictate_socket`.
@@ -157,6 +159,7 @@ wrapper still passes `"$@"`.
 ## 6. App changes (this fork)
 
 New files in `packages/app/src/huginn/`:
+
 - `huginn-settings.ts` — enabled flag, URL, register (AsyncStorage); key in `expo-secure-store`.
 - `listen-client.ts` — Deepgram-protocol WebSocket client (RN `WebSocket` with `headers`
   `Authorization: Token`), close-code mapping, `KeepAlive` every 5 s, replay buffer.
@@ -169,6 +172,7 @@ New files in `packages/app/src/huginn/`:
   register chips (from `/api/registers`), enable switch, fallback switch.
 
 Edits to upstream files (target under ~40 lines):
+
 1. `composer/input/input.tsx` — `useComposerDictation` instead of `useDictation` (`:1648`); pass
    `partialTranscript` to `MessageInputOverlay` (`:610-678`, `:2332`); skip the daemon STT gate
    while Huginn is active (`:1608`, `:1624`).
@@ -205,13 +209,13 @@ the 30 min server limit the client reopens a session at once. Keep the screen on
 
 ## 8. Settings the user configures
 
-| Setting | Default | Storage |
-|---|---|---|
-| Use Huginn for dictation | off | AsyncStorage |
-| Huginn URL | `https://huginn.prawdzik.eu` | AsyncStorage |
-| Huginn API key | empty | `expo-secure-store` (Android Keystore) |
-| Register (`model`) | `pl`, last choice kept | AsyncStorage |
-| Fall back to Paseo dictation | on | AsyncStorage |
+| Setting                      | Default                      | Storage                                |
+| ---------------------------- | ---------------------------- | -------------------------------------- |
+| Use Huginn for dictation     | off                          | AsyncStorage                           |
+| Huginn URL                   | `https://huginn.prawdzik.eu` | AsyncStorage                           |
+| Huginn API key               | empty                        | `expo-secure-store` (Android Keystore) |
+| Register (`model`)           | `pl`, last choice kept       | AsyncStorage                           |
+| Fall back to Paseo dictation | on                           | AsyncStorage                           |
 
 ## 9. Comparison kept for the record: daemon provider (B)
 
