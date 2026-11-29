@@ -56,12 +56,15 @@ function setup(overrides: Partial<ListenClientOptions> & { register?: HuginnRegi
 }
 
 describe("listen client: connect and audio", () => {
-  it("opens the register URL and passes the key only to the socket factory", () => {
-    const { socket } = setup({ register: "pl-plus" });
-    expect(socket.request.apiKey).toBe(API_KEY);
-    expect(socket.request.url).toContain("model=pl-plus");
-    expect(socket.request.url).not.toContain(API_KEY);
-  });
+  it.each(["pl", "pl-plus", "en"] as const)(
+    "opens the %s register URL and passes the key only to the socket factory",
+    (register) => {
+      const { socket } = setup({ register });
+      expect(socket.request.apiKey).toBe(API_KEY);
+      expect(socket.request.url).toContain(`model=${register}`);
+      expect(socket.request.url).not.toContain(API_KEY);
+    },
+  );
 
   it("holds audio until the socket opens, then sends it in order", () => {
     const { client, socket } = setup();
@@ -145,15 +148,58 @@ describe("listen client: stop", () => {
     await expect(done).resolves.toEqual({ kind: "finals", text: "" });
   });
 
-  it("returns the register rewrite when Huginn sends one before Metadata", async () => {
+  it.each([
+    ["pl-plus", "surowy tekst", "Zredagowany tekst."],
+    ["en", "cześć świecie", "Hello world."],
+  ] as const)(
+    "returns the %s register rewrite when Huginn sends Huginn.Rewrite before Metadata",
+    async (register, raw, rewritten) => {
+      const { client, socket } = setup({ register });
+      socket.serverOpen();
+      socket.serverSend(results({ text: raw, isFinal: true, start: 0, duration: 3 }));
+      const done = client.finish();
+      socket.serverSend({ type: "Huginn.Rewrite", register, transcript: rewritten });
+      socket.serverSend(METADATA);
+      socket.serverClose(1000);
+      await expect(done).resolves.toEqual({ kind: "rewritten", text: rewritten });
+    },
+  );
+
+  it("keeps raw Polish finals and reports rewrite-failed on Huginn.RewriteFailed", async () => {
     const { client, socket } = setup({ register: "pl-plus" });
     socket.serverOpen();
-    socket.serverSend(results({ text: "surowy tekst", isFinal: true, start: 0, duration: 3 }));
+    socket.serverSend(results({ text: "Pierwsze zdanie.", isFinal: true, start: 0, duration: 3 }));
+    socket.serverSend(results({ text: "Drugie zdanie.", isFinal: true, start: 3, duration: 4 }));
     const done = client.finish();
-    socket.serverSend({ type: "Huginn.Rewrite", register: "pl-plus", transcript: "Tekst." });
+    socket.serverSend({
+      type: "Huginn.RewriteFailed",
+      register: "pl-plus",
+      message: "Luna: timeout",
+      retryable: true,
+      transcript: "Pierwsze zdanie. Drugie zdanie.",
+    });
     socket.serverSend(METADATA);
-    socket.serverClose(1000);
-    await expect(done).resolves.toEqual({ kind: "rewritten", text: "Tekst." });
+    socket.serverClose(1000, "closed");
+    await expect(done).resolves.toEqual({
+      kind: "rewrite-failed",
+      text: "Pierwsze zdanie. Drugie zdanie.",
+    });
+  });
+
+  it("falls back to Huginn.RewriteFailed.transcript if no finals were stored", async () => {
+    const { client, socket } = setup({ register: "en" });
+    socket.serverOpen();
+    const done = client.finish();
+    socket.serverSend({
+      type: "Huginn.RewriteFailed",
+      register: "en",
+      message: "HTTP 429",
+      retryable: false,
+      transcript: "Surowy polski.",
+    });
+    socket.serverSend(METADATA);
+    socket.serverClose(1000, "closed");
+    await expect(done).resolves.toEqual({ kind: "rewrite-failed", text: "Surowy polski." });
   });
 
   it("returns the text so far when the stream drops after CloseStream", async () => {

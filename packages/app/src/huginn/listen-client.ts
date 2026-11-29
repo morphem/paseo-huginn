@@ -40,6 +40,7 @@ export interface ListenFailure {
 export type ListenOutcome =
   | { kind: "finals"; text: string }
   | { kind: "rewritten"; text: string }
+  | { kind: "rewrite-failed"; text: string }
   | { kind: "interrupted"; text: string; failure: ListenFailureKind }
   | { kind: "timed-out"; text: string }
   | { kind: "cancelled"; text: "" };
@@ -68,6 +69,8 @@ interface StreamState {
   phase: Phase;
   transcript: ListenTranscript;
   rewrite: string | null;
+  rewriteFailed: boolean;
+  rewriteFallback: string | null;
   metadata: boolean;
   /** Why the stream closed; null for a normal close after `CloseStream`. */
   failure: ListenFailureKind | null;
@@ -75,7 +78,7 @@ interface StreamState {
 }
 
 function outcomeOf(state: StreamState): ListenOutcome {
-  const text = receivedText(state.transcript);
+  const text = receivedText(state.transcript) || state.rewriteFallback || "";
   // At the session limit the server finalizes, rewrites and sends Metadata before it closes.
   const complete = state.failure === null || (state.failure === "session-limit" && state.metadata);
   if (!complete) {
@@ -83,6 +86,9 @@ function outcomeOf(state: StreamState): ListenOutcome {
   }
   if (state.rewrite) {
     return { kind: "rewritten", text: state.rewrite };
+  }
+  if (state.rewriteFailed) {
+    return { kind: "rewrite-failed", text };
   }
   return { kind: "finals", text };
 }
@@ -92,6 +98,8 @@ export function startListenClient(options: ListenClientOptions): ListenClient {
     phase: "connecting",
     transcript: EMPTY_LISTEN_TRANSCRIPT,
     rewrite: null,
+    rewriteFailed: false,
+    rewriteFallback: null,
     metadata: false,
     failure: null,
     finishRequested: false,
@@ -142,6 +150,10 @@ export function startListenClient(options: ListenClientOptions): ListenClient {
         return;
       case "Huginn.Rewrite":
         state.rewrite = message.transcript.trim() || null;
+        return;
+      case "Huginn.RewriteFailed":
+        state.rewriteFailed = true;
+        state.rewriteFallback = message.transcript?.trim() || null;
         return;
       case "Metadata":
         state.metadata = true;

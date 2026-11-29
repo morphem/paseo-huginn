@@ -265,4 +265,166 @@ describe("useHuginnDictation", () => {
     expect(result.current.isRecording).toBe(true);
     expect(factory.sockets).toHaveLength(2);
   });
+
+  it("defaults to the pl-plus register and replaces raw finals with Huginn.Rewrite on stop", async () => {
+    expect(DEFAULT_HUGINN_SETTINGS.register).toBe("pl-plus");
+    useHuginnSettingsStore.setState({ ...DEFAULT_HUGINN_SETTINGS, enabled: true });
+
+    const factory = createFakeSocketFactory();
+    const onTranscript = vi.fn();
+    const onNotice = vi.fn();
+
+    const { result } = renderHook(() =>
+      useHuginnDictation({
+        onTranscript,
+        onNotice,
+        onUnavailable: vi.fn(),
+        createSocket: factory,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.startDictation();
+    });
+
+    const socket = factory.last();
+    expect(socket.request.url).toContain("model=pl-plus");
+
+    act(() => {
+      socket.serverOpen();
+      socket.serverSend(
+        results({ text: "no więc zrobimy to", isFinal: true, start: 0, duration: 3 }),
+      );
+    });
+
+    let confirmPromise: Promise<void> | undefined;
+    act(() => {
+      confirmPromise = result.current.confirmDictation();
+    });
+    await act(async () => {
+      await Promise.resolve();
+      socket.serverSend({
+        type: "Huginn.Rewrite",
+        register: "pl-plus",
+        transcript: "Zrobimy to.",
+      });
+      socket.serverSend(METADATA);
+      socket.serverClose(1000, "closed");
+      await confirmPromise;
+    });
+
+    expect(onTranscript).toHaveBeenCalledWith(
+      "Zrobimy to.",
+      expect.objectContaining({ requestId: expect.any(String) }),
+    );
+    expect(onNotice).not.toHaveBeenCalled();
+  });
+
+  it("inserts the English translation when the en register succeeds", async () => {
+    useHuginnSettingsStore.setState({ ...DEFAULT_HUGINN_SETTINGS, enabled: true, register: "en" });
+
+    const factory = createFakeSocketFactory();
+    const onTranscript = vi.fn();
+    const onNotice = vi.fn();
+
+    const { result } = renderHook(() =>
+      useHuginnDictation({
+        onTranscript,
+        onNotice,
+        onUnavailable: vi.fn(),
+        createSocket: factory,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.startDictation();
+    });
+
+    const socket = factory.last();
+    expect(socket.request.url).toContain("model=en");
+
+    act(() => {
+      socket.serverOpen();
+      socket.serverSend(results({ text: "Wdróż poprawkę.", isFinal: true, start: 0, duration: 2 }));
+    });
+
+    let confirmPromise: Promise<void> | undefined;
+    act(() => {
+      confirmPromise = result.current.confirmDictation();
+    });
+    await act(async () => {
+      await Promise.resolve();
+      socket.serverSend({
+        type: "Huginn.Rewrite",
+        register: "en",
+        transcript: "Deploy the fix.",
+      });
+      socket.serverSend(METADATA);
+      socket.serverClose(1000, "closed");
+      await confirmPromise;
+    });
+
+    expect(onTranscript).toHaveBeenCalledWith(
+      "Deploy the fix.",
+      expect.objectContaining({ requestId: expect.any(String) }),
+    );
+    expect(onNotice).not.toHaveBeenCalled();
+  });
+
+  it("keeps raw Polish text and shows a notice when Huginn.RewriteFailed arrives", async () => {
+    useHuginnSettingsStore.setState({
+      ...DEFAULT_HUGINN_SETTINGS,
+      enabled: true,
+      register: "pl-plus",
+    });
+
+    const factory = createFakeSocketFactory();
+    const onTranscript = vi.fn();
+    const onNotice = vi.fn();
+
+    const { result } = renderHook(() =>
+      useHuginnDictation({
+        onTranscript,
+        onNotice,
+        onUnavailable: vi.fn(),
+        createSocket: factory,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.startDictation();
+    });
+
+    const socket = factory.last();
+    act(() => {
+      socket.serverOpen();
+      socket.serverSend(
+        results({ text: "Surowy polski tekst.", isFinal: true, start: 0, duration: 3 }),
+      );
+    });
+
+    let confirmPromise: Promise<void> | undefined;
+    act(() => {
+      confirmPromise = result.current.confirmDictation();
+    });
+    await act(async () => {
+      await Promise.resolve();
+      socket.serverSend({
+        type: "Huginn.RewriteFailed",
+        register: "pl-plus",
+        message: "Luna: timeout",
+        retryable: true,
+        transcript: "Surowy polski tekst.",
+      });
+      socket.serverSend(METADATA);
+      socket.serverClose(1000, "closed");
+      await confirmPromise;
+    });
+
+    expect(onTranscript).toHaveBeenCalledWith(
+      "Surowy polski tekst.",
+      expect.objectContaining({ requestId: expect.any(String) }),
+    );
+    expect(onNotice).toHaveBeenCalledWith("notice.rewriteFailed");
+  });
 });

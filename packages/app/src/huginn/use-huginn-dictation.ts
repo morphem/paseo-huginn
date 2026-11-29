@@ -195,7 +195,9 @@ export function useHuginnDictation(options: UseHuginnDictationOptions): UseHugin
       const text = outcome.text.trim();
       if (text) {
         optionsRef.current.onTranscript(text, { requestId: generateMessageId() });
-        if (outcome.kind === "timed-out") {
+        if (outcome.kind === "rewrite-failed") {
+          optionsRef.current.onNotice(t("notice.rewriteFailed"));
+        } else if (outcome.kind === "timed-out") {
           optionsRef.current.onNotice(t("notice.finishTimedOut"));
         } else if (outcome.kind === "interrupted") {
           optionsRef.current.onNotice(t("notice.interrupted"));

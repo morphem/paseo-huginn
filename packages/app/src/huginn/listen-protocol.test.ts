@@ -66,6 +66,23 @@ describe("parseServerMessage", () => {
         JSON.stringify({ type: "Huginn.Rewrite", register: "en", transcript: "Hi", model: "m" }),
       ),
     ).toEqual({ type: "Huginn.Rewrite", register: "en", transcript: "Hi" });
+    expect(
+      parseServerMessage(
+        JSON.stringify({
+          type: "Huginn.RewriteFailed",
+          register: "pl-plus",
+          message: "Luna: timeout",
+          retryable: true,
+          transcript: "Surowy tekst.",
+        }),
+      ),
+    ).toEqual({
+      type: "Huginn.RewriteFailed",
+      register: "pl-plus",
+      message: "Luna: timeout",
+      retryable: true,
+      transcript: "Surowy tekst.",
+    });
     expect(parseServerMessage(JSON.stringify({ type: "Metadata", duration: 2 }))).toEqual({
       type: "Metadata",
       duration: 2,
