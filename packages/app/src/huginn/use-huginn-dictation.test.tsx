@@ -1,0 +1,268 @@
+/**
+ * @vitest-environment jsdom
+ */
+import { act, renderHook } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createFakeSocketFactory, METADATA, results } from "./fakes";
+
+const mockAudio = vi.hoisted(() => ({
+  onPcmSegment: null as ((pcm16Base64: string) => void) | null,
+  onInterruption: null as (() => void) | null,
+  start: vi.fn<() => Promise<void>>(),
+  stop: vi.fn<() => Promise<void>>(),
+}));
+
+const mockKeepAwake = vi.hoisted(() => ({
+  activateKeepAwakeAsync: vi.fn<(tag?: string) => Promise<void>>(),
+  deactivateKeepAwake: vi.fn<(tag?: string) => Promise<void>>(),
+}));
+
+const mockKeyStore = vi.hoisted(() => ({
+  loadHuginnApiKey: vi.fn<() => Promise<string | null>>(),
+}));
+
+vi.mock("@/hooks/use-dictation-audio-source", () => ({
+  useDictationAudioSource: (config: {
+    onPcmSegment: (pcm16Base64: string) => void;
+    onInterruption?: () => void;
+  }) => {
+    mockAudio.onPcmSegment = config.onPcmSegment;
+    mockAudio.onInterruption = config.onInterruption ?? null;
+    return {
+      start: mockAudio.start,
+      stop: mockAudio.stop,
+      volume: 0,
+      isPaused: false,
+    };
+  },
+}));
+
+vi.mock("expo-keep-awake", () => mockKeepAwake);
+
+vi.mock("./key-store", () => mockKeyStore);
+
+vi.mock("./strings", () => ({
+  useHuginnT: () => (key: string) => key,
+}));
+
+import { DEFAULT_HUGINN_SETTINGS, useHuginnSettingsStore } from "./settings";
+import { useHuginnDictation } from "./use-huginn-dictation";
+
+describe("useHuginnDictation", () => {
+  beforeEach(() => {
+    useHuginnSettingsStore.setState({ ...DEFAULT_HUGINN_SETTINGS, enabled: true, register: "pl" });
+    mockAudio.onPcmSegment = null;
+    mockAudio.onInterruption = null;
+    mockAudio.start.mockReset().mockResolvedValue(undefined);
+    mockAudio.stop.mockReset().mockResolvedValue(undefined);
+    mockKeepAwake.activateKeepAwakeAsync.mockReset().mockResolvedValue(undefined);
+    mockKeepAwake.deactivateKeepAwake.mockReset().mockResolvedValue(undefined);
+    mockKeyStore.loadHuginnApiKey.mockReset().mockResolvedValue("secret-huginn-key");
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it("streams PCM audio, shows live transcript, keeps screen awake, and delivers final text", async () => {
+    const factory = createFakeSocketFactory();
+    const onTranscript = vi.fn();
+    const onNotice = vi.fn();
+    const onUnavailable = vi.fn();
+
+    const { result } = renderHook(() =>
+      useHuginnDictation({
+        onTranscript,
+        onNotice,
+        onUnavailable,
+        createSocket: factory,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.startDictation();
+    });
+
+    const socket = factory.last();
+    expect(result.current.isRecording).toBe(true);
+    expect(mockKeepAwake.activateKeepAwakeAsync).toHaveBeenCalledWith("huginn-dictation");
+
+    act(() => {
+      socket.serverOpen();
+      // Base64 of int16 LE bytes [1, 0, 2, 0]
+      mockAudio.onPcmSegment?.(Buffer.from([1, 0, 2, 0]).toString("base64"));
+      socket.serverSend(results({ text: "cześć", isFinal: false, start: 0, duration: 1 }));
+    });
+
+    expect(socket.binarySent().map((b) => Array.from(b))).toEqual([[1, 0, 2, 0]]);
+    expect(result.current.transcript).toEqual({ committed: "", live: "cześć", notice: null });
+
+    act(() => {
+      socket.serverSend(results({ text: "Cześć.", isFinal: true, start: 0, duration: 2 }));
+    });
+    expect(result.current.transcript).toEqual({ committed: "Cześć.", live: "", notice: null });
+
+    let confirmPromise: Promise<void> | undefined;
+    act(() => {
+      confirmPromise = result.current.confirmDictation();
+    });
+    await act(async () => {
+      await Promise.resolve();
+      socket.serverSend(METADATA);
+      socket.serverClose(1000, "closed");
+      await confirmPromise;
+    });
+
+    expect(result.current.isRecording).toBe(false);
+    expect(mockKeepAwake.deactivateKeepAwake).toHaveBeenCalledWith("huginn-dictation");
+    expect(onTranscript).toHaveBeenCalledWith(
+      "Cześć.",
+      expect.objectContaining({ requestId: expect.any(String) }),
+    );
+    expect(onNotice).not.toHaveBeenCalled();
+    expect(onUnavailable).not.toHaveBeenCalled();
+  });
+
+  it("reports no-key as unavailable without starting audio capture", async () => {
+    mockKeyStore.loadHuginnApiKey.mockResolvedValue(null);
+    const factory = createFakeSocketFactory();
+    const onUnavailable = vi.fn();
+
+    const { result } = renderHook(() =>
+      useHuginnDictation({
+        onTranscript: vi.fn(),
+        onNotice: vi.fn(),
+        onUnavailable,
+        createSocket: factory,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.startDictation();
+    });
+
+    expect(onUnavailable).toHaveBeenCalledWith("no-key");
+    expect(mockAudio.start).not.toHaveBeenCalled();
+    expect(factory.sockets).toHaveLength(0);
+  });
+
+  it("stops audio before reporting failure when no text arrived", async () => {
+    const order: string[] = [];
+    mockAudio.stop.mockImplementation(async () => {
+      order.push("audio.stop");
+    });
+    const factory = createFakeSocketFactory();
+    const onUnavailable = vi.fn(() => {
+      order.push("onUnavailable");
+    });
+
+    const { result } = renderHook(() =>
+      useHuginnDictation({
+        onTranscript: vi.fn(),
+        onNotice: vi.fn(),
+        onUnavailable,
+        createSocket: factory,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.startDictation();
+    });
+
+    await act(async () => {
+      factory.last().serverClose(4503, "live text needs the GPU");
+      await Promise.resolve();
+    });
+
+    expect(result.current.isRecording).toBe(false);
+    expect(onUnavailable).toHaveBeenCalledWith({ kind: "needs-gpu", hadText: false });
+    expect(order).toEqual(["audio.stop", "onUnavailable"]);
+  });
+
+  it("keeps received text in the overlay on mid-session failure and inserts it on accept", async () => {
+    const factory = createFakeSocketFactory();
+    const onTranscript = vi.fn();
+    const onNotice = vi.fn();
+    const onUnavailable = vi.fn();
+
+    const { result } = renderHook(() =>
+      useHuginnDictation({
+        onTranscript,
+        onNotice,
+        onUnavailable,
+        createSocket: factory,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.startDictation();
+    });
+
+    act(() => {
+      const socket = factory.last();
+      socket.serverOpen();
+      socket.serverSend(
+        results({ text: "Zachowany tekst.", isFinal: true, start: 0, duration: 3 }),
+      );
+      socket.serverFail();
+    });
+
+    expect(onUnavailable).not.toHaveBeenCalled();
+    expect(result.current.isRecording).toBe(true);
+    expect(result.current.transcript).toEqual({
+      committed: "Zachowany tekst.",
+      live: "",
+      notice: "overlay.connectionLost",
+    });
+
+    await act(async () => {
+      await result.current.confirmDictation();
+    });
+
+    expect(onTranscript).toHaveBeenCalledWith(
+      "Zachowany tekst.",
+      expect.objectContaining({ requestId: expect.any(String) }),
+    );
+    expect(onNotice).toHaveBeenCalledWith("notice.interrupted");
+  });
+
+  it("allows a new dictation after cancelling while finishing", async () => {
+    const factory = createFakeSocketFactory();
+    const onTranscript = vi.fn();
+
+    const { result } = renderHook(() =>
+      useHuginnDictation({
+        onTranscript,
+        onNotice: vi.fn(),
+        onUnavailable: vi.fn(),
+        createSocket: factory,
+      }),
+    );
+
+    await act(async () => {
+      await result.current.startDictation();
+    });
+    act(() => {
+      factory.last().serverOpen();
+    });
+
+    let confirmPromise: Promise<void> | undefined;
+    act(() => {
+      confirmPromise = result.current.confirmDictation();
+    });
+    await act(async () => {
+      await result.current.cancelDictation();
+      await confirmPromise;
+    });
+
+    expect(onTranscript).not.toHaveBeenCalled();
+    expect(result.current.isRecording).toBe(false);
+
+    // Busy flag must be released so another dictation can start.
+    await act(async () => {
+      await result.current.startDictation();
+    });
+    expect(result.current.isRecording).toBe(true);
+    expect(factory.sockets).toHaveLength(2);
+  });
+});

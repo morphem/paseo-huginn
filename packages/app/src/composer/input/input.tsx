@@ -51,10 +51,11 @@ import {
 } from "@/composer/input/toolbar-rails";
 import { ArrowUp, Mic, MicOff, CornerDownLeft, Plus, Square } from "lucide-react-native";
 import * as Haptics from "expo-haptics";
-import { useDictation } from "@/hooks/use-dictation";
+import { useComposerDictation } from "@/huginn/use-composer-dictation";
+import { useHuginnDictationEnabled } from "@/huginn/settings";
 import { hasFinePointer } from "@/hooks/pointer-capabilities";
 import { DictationOverlay } from "@/components/dictation-controls";
-import { stockDictationTranscript, type DictationTranscript } from "@/huginn/transcript";
+import type { DictationTranscript } from "@/huginn/transcript";
 import { RealtimeVoiceOverlay } from "@/components/realtime-voice-overlay";
 import type { DaemonClient } from "@getpaseo/client/internal/daemon-client";
 import { useSessionStore } from "@/stores/session-store";
@@ -1609,26 +1610,28 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       [toast],
     );
 
-    const dictationUnavailableMessage = resolveVoiceUnavailableMessage({
-      serverInfo,
-      mode: "dictation",
-    });
+    // Huginn dictation does not use the daemon's speech-to-text, so its gate does not apply.
+    const huginnDictation = useHuginnDictationEnabled();
+    const dictationReady = huginnDictation ? undefined : isReadyForDictation;
+    const dictationUnavailableMessage = huginnDictation
+      ? null
+      : resolveVoiceUnavailableMessage({ serverInfo, mode: "dictation" });
 
     const canStartDictation = useCallback(
       () =>
         computeCanStartDictation({
           client,
-          isReadyForDictation,
+          isReadyForDictation: dictationReady,
           disabled,
           dictationUnavailableMessage,
         }),
-      [client, disabled, dictationUnavailableMessage, isReadyForDictation],
+      [client, disabled, dictationUnavailableMessage, dictationReady],
     );
 
     const canConfirmDictation = useCallback(() => client?.isConnected ?? false, [client]);
     const isConnected = client?.isConnected ?? false;
     const isDictationStartEnabled = computeIsDictationStartEnabled(
-      isReadyForDictation,
+      dictationReady,
       isConnected,
       disabled,
     );
@@ -1637,7 +1640,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       isRecording: isDictating,
       isRecordingActive: isDictationActive,
       isProcessing: isDictationProcessing,
-      partialTranscript: dictationPartialTranscript,
+      transcript: dictationTranscript,
       volume: dictationVolume,
       duration: dictationDuration,
       error: dictationError,
@@ -1649,7 +1652,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       confirmDictation,
       retryFailedDictation,
       discardFailedDictation,
-    } = useDictation({
+    } = useComposerDictation({
       client,
       onTranscript: handleDictationTranscript,
       onError: handleDictationError,
@@ -1657,10 +1660,6 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       canConfirm: canConfirmDictation,
       enableDuration: true,
     });
-    const dictationTranscript = useMemo(
-      () => stockDictationTranscript(dictationPartialTranscript),
-      [dictationPartialTranscript],
-    );
 
     const isRealtimeVoiceForCurrentAgent = computeIsRealtimeVoiceForAgent(
       voice,
