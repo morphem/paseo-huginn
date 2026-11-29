@@ -102,12 +102,19 @@ const variants = {
 
 const variant = variants[appVariant] ?? variants.production;
 const nativeReleaseVersion = getNativeReleaseVersion(pkg.version);
+const huginnBuild = appVariant === "huginn" ? 1 : 0;
+const appVersion = huginnBuild
+  ? `${nativeReleaseVersion.appVersion}-huginn.${huginnBuild}`
+  : nativeReleaseVersion.appVersion;
+const androidVersionCode = huginnBuild
+  ? nativeReleaseVersion.androidVersionCode * 100 + huginnBuild
+  : nativeReleaseVersion.androidVersionCode;
 
 export default {
   expo: {
     name: variant.name,
     slug: "voice-mobile",
-    version: nativeReleaseVersion.appVersion,
+    version: appVersion,
     orientation: "default",
     icon: "./assets/images/icon.png",
     scheme: "paseo",
@@ -137,7 +144,7 @@ export default {
       usesCleartextTraffic: true,
       permissions: buildProfile.androidPermissions,
       package: variant.packageId,
-      versionCode: nativeReleaseVersion.androidVersionCode,
+      versionCode: androidVersionCode,
       ...(variant.googleServicesFile ? { googleServicesFile: variant.googleServicesFile } : {}),
     },
     web: {

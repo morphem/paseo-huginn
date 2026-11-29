@@ -9,16 +9,16 @@ Update this file in the same commit as the change. Line counts are `git diff --n
 
 ## Upstream files changed
 
-| File                                                 | + / −   | Milestone | What changed                                                                    |
-| ---------------------------------------------------- | ------- | --------- | ------------------------------------------------------------------------------- |
-| `packages/app/app.config.js`                         | 5 / 0   | build     | The `huginn` app variant (application id, name).                                |
-| `packages/app/src/components/dictation-controls.tsx` | 8 / 1   | M0        | `DictationOverlay` takes `liveTranscript` and renders the panel.                |
-| `packages/app/src/composer/input/input.tsx`          | 19 / 10 | M0, M2    | Use `useComposerDictation`, bypass daemon STT gate for Huginn, show transcript. |
-| `packages/app/src/screens/settings-screen.tsx`       | 2 / 0   | M1        | `<HuginnSettingsSection />` in the Chat settings page.                          |
-| `packages/app/package.json`                          | 1 / 0   | M1        | `expo-secure-store` (the API key in the Android Keystore).                      |
-| `package-lock.json`                                  | 10 / 0  | M1        | The `expo-secure-store` entry, edited by hand to keep the diff small.           |
+| File                                                 | + / −   | Milestone      | What changed                                                                     |
+| ---------------------------------------------------- | ------- | -------------- | -------------------------------------------------------------------------------- |
+| `packages/app/app.config.js`                         | 14 / 2  | build, release | The `huginn` app variant (application id, name, `0.18.1-huginn.1`, versionCode). |
+| `packages/app/src/components/dictation-controls.tsx` | 8 / 1   | M0             | `DictationOverlay` takes `liveTranscript` and renders the panel.                 |
+| `packages/app/src/composer/input/input.tsx`          | 19 / 10 | M0, M2         | Use `useComposerDictation`, bypass daemon STT gate for Huginn, show transcript.  |
+| `packages/app/src/screens/settings-screen.tsx`       | 2 / 0   | M1             | `<HuginnSettingsSection />` in the Chat settings page.                           |
+| `packages/app/package.json`                          | 1 / 0   | M1             | `expo-secure-store` (the API key in the Android Keystore).                       |
+| `package-lock.json`                                  | 10 / 0  | M1             | The `expo-secure-store` entry, edited by hand to keep the diff small.            |
 
-Total upstream lines: 45 added, 11 removed, in 6 files.
+Total upstream lines: 54 added, 13 removed, in 6 files.
 
 ## Fork-only files
 
