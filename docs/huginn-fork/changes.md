@@ -30,13 +30,14 @@ Total upstream lines: 45 added, 11 removed, in 6 files.
   - `listen-protocol.ts` — `/v1/listen` URL, message schemas, close codes, the socket interface;
     `socket.ts` opens the real socket (key in `Authorization: Token`).
   - `connection-test.ts` — "Test connection" (`KeepAlive` + `CloseStream`, read the close code).
-  - `settings.ts` — enabled, URL, register (AsyncStorage); `key-store.ts` — the API key
-    (`expo-secure-store`); `settings-section.tsx` — the settings UI.
+  - `settings.ts` — enabled, URL, register, fallbackToStock (AsyncStorage); `key-store.ts` — the
+    API key (`expo-secure-store`); `settings-section.tsx` — the settings UI.
   - `resample.ts` — 16 kHz mono int16 PCM conversion; `listen-transcript.ts` — finals and interim
-    transcript state; `listen-client.ts` — `/v1/listen` streaming client.
+    transcript state; `listen-client.ts` — `/v1/listen` streaming client (including `Huginn.Rewrite`
+    and `Huginn.RewriteFailed`).
   - `use-huginn-dictation.ts` — Huginn dictation hook (`expo-keep-awake`, audio capture, live
     overlay transcript); `use-composer-dictation.ts` — routes composer microphone to Huginn or
-    stock dictation.
+    stock dictation, with automatic fallback on pre-text failures.
   - `fakes.ts` — a fake `/v1/listen` socket for the unit tests.
 
 ## Merge risk

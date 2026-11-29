@@ -60,6 +60,7 @@ function HuginnSettingsCard() {
   const enabled = useHuginnSettingsStore((state) => state.enabled);
   const url = useHuginnSettingsStore((state) => state.url);
   const register = useHuginnSettingsStore((state) => state.register);
+  const fallbackToStock = useHuginnSettingsStore((state) => state.fallbackToStock);
   const update = useHuginnSettingsStore((state) => state.update);
   const { keyState, setKeyState } = useApiKeyState();
   const [urlError, setUrlError] = useState<string | null>(null);
@@ -69,6 +70,10 @@ function HuginnSettingsCard() {
   const [testState, setTestState] = useState<TestState>("idle");
 
   const changeEnabled = useCallback((value: boolean) => update({ enabled: value }), [update]);
+  const changeFallback = useCallback(
+    (value: boolean) => update({ fallbackToStock: value }),
+    [update],
+  );
   const changeRegister = useCallback(
     (value: HuginnRegister) => update({ register: value }),
     [update],
@@ -180,6 +185,12 @@ function HuginnSettingsCard() {
           value={register}
           options={registerOptions}
           onValueChange={changeRegister}
+        />
+        <SettingsSwitch
+          label={t("settings.fallback")}
+          hint={t("settings.fallbackHint")}
+          value={fallbackToStock}
+          onValueChange={changeFallback}
         />
         <SettingsAction
           label={t("settings.test")}

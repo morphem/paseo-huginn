@@ -202,6 +202,10 @@ export function useHuginnDictation(options: UseHuginnDictationOptions): UseHugin
         } else if (outcome.kind === "interrupted") {
           optionsRef.current.onNotice(t("notice.interrupted"));
         }
+      } else if (outcome.kind === "interrupted") {
+        optionsRef.current.onNotice(t("notice.unavailable.network"));
+      } else if (outcome.kind === "timed-out") {
+        optionsRef.current.onNotice(t("notice.unavailable.timeout"));
       }
     },
     [resetState, t],
