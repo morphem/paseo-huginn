@@ -117,12 +117,23 @@ const RewriteFailedSchema = z.object({
   transcript: z.string().optional(),
 });
 
+// Replies to `Configure`. Older servers send none. A failure is not fatal: the stream goes on
+// without the keyterms, so transcript assembly ignores both.
+const ConfigureSuccessSchema = z.object({ type: z.literal("ConfigureSuccess") });
+
+const ConfigureFailureSchema = z.object({
+  type: z.literal("ConfigureFailure"),
+  description: z.string().optional(),
+});
+
 const ServerMessageSchema = z.discriminatedUnion("type", [
   ResultsSchema,
   MetadataSchema,
   ErrorSchema,
   RewriteSchema,
   RewriteFailedSchema,
+  ConfigureSuccessSchema,
+  ConfigureFailureSchema,
 ]);
 
 export type ServerMessage = z.infer<typeof ServerMessageSchema>;
@@ -147,6 +158,14 @@ export function parseServerMessage(data: unknown): ServerMessage | null {
 export const KEEP_ALIVE = JSON.stringify({ type: "KeepAlive" });
 export const FINALIZE = JSON.stringify({ type: "Finalize" });
 export const CLOSE_STREAM = JSON.stringify({ type: "CloseStream" });
+
+/**
+ * The one pre-audio frame with the session keyterms (EXP-05). Keyterms never go in the URL: a
+ * URL can reach proxy and server access logs.
+ */
+export function buildConfigureFrame(keyterms: readonly string[]): string {
+  return JSON.stringify({ type: "Configure", keyterms });
+}
 
 /** The part of a WebSocket that the client uses. RN `WebSocket` and the fakes in tests fit it. */
 export interface ListenSocket {

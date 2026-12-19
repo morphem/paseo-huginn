@@ -61,6 +61,7 @@ function HuginnSettingsCard() {
   const url = useHuginnSettingsStore((state) => state.url);
   const register = useHuginnSettingsStore((state) => state.register);
   const fallbackToStock = useHuginnSettingsStore((state) => state.fallbackToStock);
+  const dynamicVocab = useHuginnSettingsStore((state) => state.dynamicVocab);
   const update = useHuginnSettingsStore((state) => state.update);
   const { keyState, setKeyState } = useApiKeyState();
   const [urlError, setUrlError] = useState<string | null>(null);
@@ -72,6 +73,10 @@ function HuginnSettingsCard() {
   const changeEnabled = useCallback((value: boolean) => update({ enabled: value }), [update]);
   const changeFallback = useCallback(
     (value: boolean) => update({ fallbackToStock: value }),
+    [update],
+  );
+  const changeDynamicVocab = useCallback(
+    (value: boolean) => update({ dynamicVocab: value }),
     [update],
   );
   const changeRegister = useCallback(
@@ -191,6 +196,12 @@ function HuginnSettingsCard() {
           hint={t("settings.fallbackHint")}
           value={fallbackToStock}
           onValueChange={changeFallback}
+        />
+        <SettingsSwitch
+          label={t("settings.dynamicVocab")}
+          hint={t("settings.dynamicVocabHint")}
+          value={dynamicVocab}
+          onValueChange={changeDynamicVocab}
         />
         <SettingsAction
           label={t("settings.test")}

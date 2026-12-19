@@ -300,3 +300,44 @@ describe("listen client: failures while recording", () => {
     expect(onFailure).not.toHaveBeenCalled();
   });
 });
+
+describe("listen client: session keyterms", () => {
+  it("sends Configure first on open, before the buffered audio, without waiting", () => {
+    const { client, socket } = setup({ keyterms: ["Archero 2", "HuiYi"] });
+    client.sendAudio(frame(1, 2));
+    expect(socket.sent).toEqual([]);
+    socket.serverOpen();
+    client.sendAudio(frame(3, 4));
+    expect(socket.sent[0]).toBe(
+      JSON.stringify({ type: "Configure", keyterms: ["Archero 2", "HuiYi"] }),
+    );
+    expect(socket.sent.slice(1).map((item) => typeof item)).toEqual(["object", "object"]);
+    expect(socket.request.url).not.toContain("Archero");
+    expect(socket.request.url).not.toContain("keyterm");
+  });
+
+  it.each([undefined, []])("sends no Configure frame for keyterms %j", (keyterms) => {
+    const { client, socket } = setup({ keyterms });
+    client.sendAudio(frame(1, 2));
+    socket.serverOpen();
+    vi.advanceTimersByTime(KEEP_ALIVE_MS);
+    expect(types(socket)).toEqual(["KeepAlive"]);
+    expect(socket.sent[0]).toBeInstanceOf(ArrayBuffer);
+  });
+
+  it.each([
+    { type: "ConfigureSuccess" },
+    { type: "ConfigureFailure", description: "dynamic vocabulary disabled" },
+  ])("treats $type as non-fatal", async (reply) => {
+    const { client, socket, onFailure, lastText } = setup({ keyterms: ["Reltio"] });
+    socket.serverOpen();
+    socket.serverSend(reply);
+    socket.serverSend(results({ text: "Dane z Reltio.", isFinal: true, start: 0, duration: 1 }));
+    expect(lastText()).toBe("Dane z Reltio.");
+    const outcome = client.finish();
+    socket.serverSend(METADATA);
+    socket.serverClose(1000);
+    await expect(outcome).resolves.toEqual({ kind: "finals", text: "Dane z Reltio." });
+    expect(onFailure).not.toHaveBeenCalled();
+  });
+});

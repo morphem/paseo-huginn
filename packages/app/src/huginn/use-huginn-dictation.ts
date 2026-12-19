@@ -33,6 +33,16 @@ export interface UseHuginnDictationOptions {
   canStart?: () => boolean;
   enableDuration?: boolean;
   createSocket?: ListenSocketFactory;
+  /**
+   * Names from the current conversation (EXP-05). Called once on the microphone press; must be
+   * synchronous and free of I/O. Omit it when the dynamic vocabulary setting is off.
+   */
+  getContextKeyterms?: () => readonly string[];
+  /**
+   * The conversation the composer belongs to, for example `serverId:agentId`. When it changes
+   * while the API key loads, the start is dropped, so no audio or keyterms reach the wrong one.
+   */
+  sessionIdentityKey?: string;
 }
 
 export interface UseHuginnDictationResult extends UseDictationResult {
@@ -124,7 +134,14 @@ export function useHuginnDictation(options: UseHuginnDictationOptions): UseHugin
       setStartError(null);
       setNotice(null);
       setTranscript(EMPTY_LISTEN_TRANSCRIPT);
+      // Freeze the conversation and its names before the await, on the press itself.
+      const identity = optionsRef.current.sessionIdentityKey;
+      const keyterms = optionsRef.current.getContextKeyterms?.() ?? [];
       const apiKey = await loadHuginnApiKey();
+      if (optionsRef.current.sessionIdentityKey !== identity) {
+        // The composer moved to another conversation while the key loaded.
+        return;
+      }
       if (!apiKey) {
         optionsRef.current.onUnavailable("no-key");
         return;
@@ -137,6 +154,7 @@ export function useHuginnDictation(options: UseHuginnDictationOptions): UseHugin
           apiKey,
           register: settings.register,
           createSocket: optionsRef.current.createSocket ?? openListenSocket,
+          keyterms,
           onTranscript: setTranscript,
           onFailure: (failure) => {
             if (clientRef.current === client) handleFailure(failure);

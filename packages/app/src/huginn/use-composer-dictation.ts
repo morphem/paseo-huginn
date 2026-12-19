@@ -11,6 +11,13 @@ import { useHuginnT } from "./strings";
 import { stockDictationTranscript, type DictationTranscript } from "./transcript";
 import { useHuginnDictation } from "./use-huginn-dictation";
 
+export interface ComposerDictationOptions extends UseDictationOptions {
+  /** Huginn only: names from the current conversation. Stock dictation never gets them. */
+  getContextKeyterms?: () => readonly string[];
+  /** Huginn only: the conversation the composer belongs to. */
+  sessionIdentityKey?: string;
+}
+
 export interface ComposerDictationResult extends UseDictationResult {
   transcript: DictationTranscript | null;
 }
@@ -53,7 +60,11 @@ export function resolveUnavailableMessageKey(
  * daemon dictation. When Huginn fails before any text arrives and fallback is on, it switches
  * to stock Paseo dictation automatically and shows a short notice.
  */
-export function useComposerDictation(options: UseDictationOptions): ComposerDictationResult {
+export function useComposerDictation({
+  getContextKeyterms,
+  sessionIdentityKey,
+  ...options
+}: ComposerDictationOptions): ComposerDictationResult {
   const t = useHuginnT();
   const toast = useToast();
   const huginnEnabled = useHuginnDictationEnabled();
@@ -101,6 +112,8 @@ export function useComposerDictation(options: UseDictationOptions): ComposerDict
     onUnavailable: handleUnavailable,
     canStart: options.canStart,
     enableDuration: options.enableDuration,
+    getContextKeyterms,
+    sessionIdentityKey,
   });
 
   const { startDictation: startHuginn, isRecordingActive: huginnRecordingActive } = huginn;

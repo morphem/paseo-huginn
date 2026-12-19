@@ -61,6 +61,9 @@ const en = {
     },
     fallback: "Fall back to Paseo dictation",
     fallbackHint: "Start stock Paseo dictation if Huginn fails before any text arrives.",
+    dynamicVocab: "Dynamic vocabulary from the session",
+    dynamicVocabHint:
+      "Sends up to 30 names from the current conversation to Huginn for better spelling. Huginn does not store them.",
     test: "Test connection",
     testAction: "Test",
     testing: "Testing…",
@@ -134,6 +137,9 @@ const pl: HuginnStrings = {
     fallback: "Przełącz na dyktowanie Paseo",
     fallbackHint:
       "Uruchamia standardowe dyktowanie Paseo, gdy Huginn zawiedzie zanim pojawi się tekst.",
+    dynamicVocab: "Dynamiczne słownictwo z sesji",
+    dynamicVocabHint:
+      "Wysyła do Huginna do 30 nazw z bieżącej rozmowy, by poprawić pisownię. Huginn ich nie zapisuje.",
     test: "Test połączenia",
     testAction: "Testuj",
     testing: "Testuję…",

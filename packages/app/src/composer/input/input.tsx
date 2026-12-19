@@ -53,6 +53,7 @@ import { ArrowUp, Mic, MicOff, CornerDownLeft, Plus, Square } from "lucide-react
 import * as Haptics from "expo-haptics";
 import { useComposerDictation } from "@/huginn/use-composer-dictation";
 import { useHuginnDictationEnabled } from "@/huginn/settings";
+import { useHuginnSessionContext } from "@/huginn/use-session-keyterms";
 import { hasFinePointer } from "@/hooks/pointer-capabilities";
 import { DictationOverlay } from "@/components/dictation-controls";
 import type { DictationTranscript } from "@/huginn/transcript";
@@ -1612,6 +1613,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
 
     // Huginn dictation does not use the daemon's speech-to-text, so its gate does not apply.
     const huginnDictation = useHuginnDictationEnabled();
+    const huginnSessionContext = useHuginnSessionContext(voiceServerId, voiceAgentId);
     const dictationReady = huginnDictation ? undefined : isReadyForDictation;
     const dictationUnavailableMessage = huginnDictation
       ? null
@@ -1653,6 +1655,7 @@ export const MessageInput = forwardRef<MessageInputRef, MessageInputProps>(
       retryFailedDictation,
       discardFailedDictation,
     } = useComposerDictation({
+      ...huginnSessionContext,
       client,
       onTranscript: handleDictationTranscript,
       onError: handleDictationError,

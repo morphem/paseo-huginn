@@ -46,6 +46,8 @@ const mockStock = vi.hoisted(() => ({
   reset: vi.fn(),
 }));
 
+const mockStockOptions = vi.hoisted(() => ({ last: null as Record<string, unknown> | null }));
+
 let socketFactory: FakeSocketFactory = createFakeSocketFactory();
 
 vi.mock("@/constants/platform", () => ({
@@ -59,7 +61,10 @@ vi.mock("@/contexts/toast-context", () => ({
 }));
 
 vi.mock("@/hooks/use-dictation", () => ({
-  useDictation: () => mockStock,
+  useDictation: (options: Record<string, unknown>) => {
+    mockStockOptions.last = options;
+    return mockStock;
+  },
 }));
 
 vi.mock("@/hooks/use-dictation-audio-source", () => ({
@@ -287,5 +292,69 @@ describe("useComposerDictation", () => {
       expect.objectContaining({ requestId: expect.any(String) }),
     );
     expect(mockToast.show).toHaveBeenCalledWith("notice.interrupted", { variant: "warning" });
+  });
+
+  it("sends the session keyterms to Huginn in a Configure frame", async () => {
+    const getContextKeyterms = vi.fn(() => ["Snowflake", "Reltio"]);
+    const { result } = renderHook(() =>
+      useComposerDictation({
+        client: null,
+        onTranscript: vi.fn(),
+        getContextKeyterms,
+        sessionIdentityKey: "server:agent",
+      }),
+    );
+
+    await act(async () => {
+      await result.current.startDictation();
+    });
+    act(() => socketFactory.last().serverOpen());
+
+    expect(getContextKeyterms).toHaveBeenCalledTimes(1);
+    expect(socketFactory.last().textSent()[0]).toBe(
+      JSON.stringify({ type: "Configure", keyterms: ["Snowflake", "Reltio"] }),
+    );
+  });
+
+  it("never gives keyterms to stock dictation, also after a fallback", async () => {
+    const getContextKeyterms = vi.fn(() => ["Snowflake"]);
+    const { result } = renderHook(() =>
+      useComposerDictation({
+        client: null,
+        onTranscript: vi.fn(),
+        getContextKeyterms,
+        sessionIdentityKey: "server:agent",
+      }),
+    );
+    expect(mockStockOptions.last).not.toHaveProperty("getContextKeyterms");
+    expect(mockStockOptions.last).not.toHaveProperty("sessionIdentityKey");
+
+    await act(async () => {
+      await result.current.startDictation();
+    });
+    await act(async () => {
+      socketFactory.last().serverClose(4503);
+      await Promise.resolve();
+    });
+
+    expect(mockStock.startDictation).toHaveBeenCalledTimes(1);
+    expect(mockStock.startDictation).toHaveBeenCalledWith();
+    expect(mockStockOptions.last).not.toHaveProperty("getContextKeyterms");
+  });
+
+  it("does not read keyterms when Huginn is off", async () => {
+    useHuginnSettingsStore.setState({ ...DEFAULT_HUGINN_SETTINGS, enabled: false });
+    const getContextKeyterms = vi.fn(() => ["Snowflake"]);
+    const { result } = renderHook(() =>
+      useComposerDictation({ client: null, onTranscript: vi.fn(), getContextKeyterms }),
+    );
+
+    await act(async () => {
+      await result.current.startDictation();
+    });
+
+    expect(mockStock.startDictation).toHaveBeenCalledTimes(1);
+    expect(getContextKeyterms).not.toHaveBeenCalled();
+    expect(socketFactory.sockets).toHaveLength(0);
   });
 });

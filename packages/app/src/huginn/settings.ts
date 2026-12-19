@@ -15,6 +15,8 @@ const HuginnSettingsSchema = z.object({
   url: z.string(),
   register: z.enum(HUGINN_REGISTERS),
   fallbackToStock: z.boolean().default(true),
+  /** Send names from the current conversation to Huginn for each recording. Opt-in. */
+  dynamicVocab: z.boolean().default(false),
 });
 
 export type HuginnSettings = z.infer<typeof HuginnSettingsSchema>;
@@ -24,6 +26,7 @@ export const DEFAULT_HUGINN_SETTINGS: HuginnSettings = {
   url: DEFAULT_HUGINN_URL,
   register: "pl-plus",
   fallbackToStock: true,
+  dynamicVocab: false,
 };
 
 interface HuginnSettingsStore extends HuginnSettings {
@@ -39,19 +42,21 @@ export const useHuginnSettingsStore = create<HuginnSettingsStore>()(
     {
       name: "@paseo-huginn:settings",
       storage: createValidatedPersistStorage(AsyncStorage, HuginnSettingsSchema),
-      partialize: ({ enabled, url, register, fallbackToStock }) => ({
+      partialize: ({ enabled, url, register, fallbackToStock, dynamicVocab }) => ({
         enabled,
         url,
         register,
         fallbackToStock,
+        dynamicVocab,
       }),
     },
   ),
 );
 
 export function getHuginnSettings(): HuginnSettings {
-  const { enabled, url, register, fallbackToStock } = useHuginnSettingsStore.getState();
-  return { enabled, url, register, fallbackToStock };
+  const { enabled, url, register, fallbackToStock, dynamicVocab } =
+    useHuginnSettingsStore.getState();
+  return { enabled, url, register, fallbackToStock, dynamicVocab };
 }
 
 /** Huginn dictation needs the secure store, so it exists on native only. */

@@ -1,4 +1,5 @@
 import {
+  buildConfigureFrame,
   buildListenUrl,
   classifyClose,
   CLOSE_NORMAL,
@@ -53,6 +54,11 @@ export interface ListenClientOptions {
   onTranscript(transcript: ListenTranscript): void;
   /** The stream ended before `finish()`. Called once; `finish()` then returns the text so far. */
   onFailure(failure: ListenFailure): void;
+  /**
+   * Names from the current conversation. When not empty, one `Configure` frame goes first on
+   * open. When omitted or empty, the wire traffic is the same as without this option.
+   */
+  keyterms?: readonly string[];
   connectTimeoutMs?: number;
   keepAliveMs?: number;
 }
@@ -159,7 +165,8 @@ export function startListenClient(options: ListenClientOptions): ListenClient {
         state.metadata = true;
         return;
       default:
-        // `Error` is followed by its close code, which decides.
+        // `Error` is followed by its close code, which decides. `ConfigureSuccess` and
+        // `ConfigureFailure` do not change the stream: without keyterms it is ordinary dictation.
         return;
     }
   }
@@ -171,6 +178,10 @@ export function startListenClient(options: ListenClientOptions): ListenClient {
         if (state.phase !== "connecting") return;
         clearTimeout(connectDeadline);
         state.phase = "open";
+        // Configure goes before the buffered audio. The client does not wait for the reply.
+        if (options.keyterms && options.keyterms.length > 0) {
+          socket.send(buildConfigureFrame(options.keyterms));
+        }
         for (const frame of pending.splice(0)) socket.send(frame);
         pendingBytes = 0;
         keepAlive = setInterval(

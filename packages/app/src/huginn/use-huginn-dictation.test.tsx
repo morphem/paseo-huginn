@@ -427,4 +427,130 @@ describe("useHuginnDictation", () => {
     );
     expect(onNotice).toHaveBeenCalledWith("notice.rewriteFailed");
   });
+
+  function renderDictation(
+    initial: { getContextKeyterms?: () => readonly string[]; sessionIdentityKey?: string },
+    factory = createFakeSocketFactory(),
+  ) {
+    const onUnavailable = vi.fn();
+    const rendered = renderHook(
+      (props: { getContextKeyterms?: () => readonly string[]; sessionIdentityKey?: string }) =>
+        useHuginnDictation({
+          onTranscript: vi.fn(),
+          onNotice: vi.fn(),
+          onUnavailable,
+          createSocket: factory,
+          ...props,
+        }),
+      { initialProps: initial },
+    );
+    return { ...rendered, factory, onUnavailable };
+  }
+
+  it("sends Configure before the audio buffered while connecting", async () => {
+    const { result, factory } = renderDictation({
+      getContextKeyterms: () => ["Archero 2", "HuiYi"],
+      sessionIdentityKey: "s:a",
+    });
+
+    await act(async () => {
+      await result.current.startDictation();
+    });
+    const socket = factory.last();
+    act(() => {
+      mockAudio.onPcmSegment?.(Buffer.from([1, 0, 2, 0]).toString("base64"));
+      socket.serverOpen();
+    });
+
+    expect(socket.sent[0]).toBe(
+      JSON.stringify({ type: "Configure", keyterms: ["Archero 2", "HuiYi"] }),
+    );
+    expect(socket.sent[1]).toBeInstanceOf(ArrayBuffer);
+    expect(socket.request.url).not.toContain("Archero");
+  });
+
+  it("sends no Configure frame without a getter or with no terms", async () => {
+    for (const getContextKeyterms of [undefined, () => []]) {
+      const { result, factory, unmount } = renderDictation({ getContextKeyterms });
+      await act(async () => {
+        await result.current.startDictation();
+      });
+      const socket = factory.last();
+      act(() => {
+        mockAudio.onPcmSegment?.(Buffer.from([1, 0]).toString("base64"));
+        socket.serverOpen();
+      });
+      expect(socket.textSent()).toEqual([]);
+      expect(socket.sent).toHaveLength(1);
+      unmount();
+    }
+  });
+
+  it("drops the start when the conversation changes while the key loads", async () => {
+    let releaseKey: (key: string) => void = () => undefined;
+    mockKeyStore.loadHuginnApiKey.mockReturnValue(
+      new Promise<string>((resolve) => {
+        releaseKey = resolve;
+      }),
+    );
+    const firstTerms = vi.fn(() => ["Archero 2"]);
+    const secondTerms = vi.fn(() => ["Snowflake"]);
+    const { result, factory, rerender, onUnavailable } = renderDictation({
+      getContextKeyterms: firstTerms,
+      sessionIdentityKey: "s:game",
+    });
+
+    let start: Promise<void> | undefined;
+    act(() => {
+      start = result.current.startDictation();
+    });
+    rerender({ getContextKeyterms: secondTerms, sessionIdentityKey: "s:work" });
+    await act(async () => {
+      releaseKey("secret-huginn-key");
+      await start;
+    });
+
+    expect(firstTerms).toHaveBeenCalledTimes(1);
+    expect(secondTerms).not.toHaveBeenCalled();
+    expect(factory.sockets).toHaveLength(0);
+    expect(mockAudio.start).not.toHaveBeenCalled();
+    expect(onUnavailable).not.toHaveBeenCalled();
+    expect(result.current.isRecording).toBe(false);
+
+    // The next press in the new conversation works and uses its own terms.
+    mockKeyStore.loadHuginnApiKey.mockResolvedValue("secret-huginn-key");
+    await act(async () => {
+      await result.current.startDictation();
+    });
+    act(() => factory.last().serverOpen());
+    expect(factory.last().textSent()[0]).toBe(
+      JSON.stringify({ type: "Configure", keyterms: ["Snowflake"] }),
+    );
+  });
+
+  it("keeps the stream going after ConfigureFailure", async () => {
+    const onTranscript = vi.fn();
+    const factory = createFakeSocketFactory();
+    const { result } = renderHook(() =>
+      useHuginnDictation({
+        onTranscript,
+        onNotice: vi.fn(),
+        onUnavailable: vi.fn(),
+        createSocket: factory,
+        getContextKeyterms: () => ["Reltio"],
+        sessionIdentityKey: "s:a",
+      }),
+    );
+    await act(async () => {
+      await result.current.startDictation();
+    });
+    const socket = factory.last();
+    act(() => {
+      socket.serverOpen();
+      socket.serverSend({ type: "ConfigureFailure", description: "disabled" });
+      socket.serverSend(results({ text: "Reltio.", isFinal: true, start: 0, duration: 1 }));
+    });
+    expect(result.current.isRecording).toBe(true);
+    expect(result.current.transcript).toEqual({ committed: "Reltio.", live: "", notice: null });
+  });
 });

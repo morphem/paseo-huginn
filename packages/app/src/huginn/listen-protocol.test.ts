@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  buildConfigureFrame,
   buildListenUrl,
   classifyClose,
   HuginnUrlError,
@@ -89,10 +90,32 @@ describe("parseServerMessage", () => {
     });
   });
 
+  it("parses ConfigureSuccess and ConfigureFailure", () => {
+    expect(parseServerMessage(JSON.stringify({ type: "ConfigureSuccess", keyterms: 2 }))).toEqual({
+      type: "ConfigureSuccess",
+    });
+    expect(
+      parseServerMessage(JSON.stringify({ type: "ConfigureFailure", description: "disabled" })),
+    ).toEqual({ type: "ConfigureFailure", description: "disabled" });
+  });
+
   it("ignores unknown types, bad JSON and binary frames", () => {
     expect(parseServerMessage(JSON.stringify({ type: "UtteranceEnd" }))).toBeNull();
     expect(parseServerMessage("{not json")).toBeNull();
     expect(parseServerMessage(new ArrayBuffer(2))).toBeNull();
     expect(parseServerMessage(JSON.stringify({ type: "Results", is_final: true }))).toBeNull();
+  });
+});
+
+describe("buildConfigureFrame", () => {
+  it("puts the keyterms in a Configure text frame", () => {
+    expect(JSON.parse(buildConfigureFrame(["Archero 2", "HuiYi"]))).toEqual({
+      type: "Configure",
+      keyterms: ["Archero 2", "HuiYi"],
+    });
+  });
+
+  it("never puts keyterms in the listen URL", () => {
+    expect(buildListenUrl("https://huginn.example", "pl")).not.toMatch(/keyterm|keywords/);
   });
 });

@@ -32,6 +32,8 @@ describe("Huginn strings", () => {
 
   it("resolves through the app i18n instance", () => {
     expect(huginnT("pl")("settings.title")).toBe("Dyktowanie Huginn");
+    expect(huginnT("pl")("settings.dynamicVocab")).toBe("Dynamiczne słownictwo z sesji");
+    expect(huginnT("en")("settings.dynamicVocab")).toBe("Dynamic vocabulary from the session");
     expect(huginnT("en")("settings.urlHint", { url: "https://x" })).toBe("Default: https://x");
   });
 });
